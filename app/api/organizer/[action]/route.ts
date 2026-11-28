@@ -1,3 +1,4 @@
+import { recoverScore } from '@/judge/recover-score';
 import { checkModelAccess } from '@/judge/model';
 import { cloudLauncher, judgeModelId } from '@/judge/cloud';
 import { configure, freezeBatch, retryJudgingRun, desk } from '@/lib/store';
@@ -94,6 +95,10 @@ export async function POST(
         case 'settings':
           await configure(String(body.deadline));
           break;
+        case 'recover-score': {
+          const { run } = z.object({ run: z.uuid() }).parse(body);
+          return Response.json({ points: await recoverScore(run) });
+        }
         case 'retry': {
           const { run } = z.object({ run: z.uuid() }).parse(body);
           const launcher = await cloudLauncher();

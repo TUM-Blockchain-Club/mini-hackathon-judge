@@ -326,6 +326,13 @@ export function Organizer({
             )}
             {t.description && <p>{t.description}</p>}
             {t.issue && <p className="alert">{t.issue}</p>}
+            {admin.owner && t.phase === 'review' && t.issue?.startsWith('Final scoring:') &&
+              t.points == null && !t.jury_review && t.run_id && (
+                <button className="reg-secondary" disabled={!!busy}
+                  onClick={() => act('recover-score', { run: t.run_id }, (r) => setNotice(t.name + ' scored ' + r.points + '/50.'))}>
+                  Score saved evidence for {t.name}
+                </button>
+            )}
             {admin.owner && t.phase === 'review' && t.points == null && !t.jury_review && t.run_id && (
               <button className="reg-secondary" disabled={!!busy}
                 onClick={() => act('retry', { run: t.run_id }, () => setNotice('Retry dispatched for ' + t.name + '.'))}>

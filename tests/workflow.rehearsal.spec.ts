@@ -6,6 +6,7 @@ const virtualTime = new AsyncLocalStorage<{ now: number }>();
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { judgeSubmission } from '../judge/workflow';
+import { recoverScore } from '../judge/recover-score';
 import { officialRubric } from '../judge/official';
 import {
   addTeam,
@@ -184,4 +185,11 @@ it('starts eleven independent judges and saves one evidence-backed scorecard per
       await db()`SELECT output FROM observations WHERE run_id=${t.run_id} AND ref='V01-1'`;
     expect(obs[0].output).toBe('exit 0\nfixture-' + t.name.split('_')[1]);
   }
+  const failed = ids[0];
+  await db()`UPDATE judge_runs SET phase='review',points=NULL,scorecard=NULL,
+    issue='Final scoring: TimeoutError' WHERE id=${failed}`;
+  const retries = await Promise.allSettled([recoverScore(failed), recoverScore(failed)]);
+  expect(retries.filter(r => r.status === 'fulfilled')).toEqual([{ status: 'fulfilled', value: 25 }]);
+  expect((await db()`SELECT phase FROM judge_runs WHERE id=${failed}`)[0].phase).toBe('complete');
+  await expect(recoverScore(failed)).rejects.toThrow(/interrupted/);
 }, 30_000);

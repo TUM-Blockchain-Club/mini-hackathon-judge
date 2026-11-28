@@ -136,8 +136,8 @@ export function validationDetail(error: unknown) {
     : 'Invalid scorecard.';
 }
 
-export async function grade(run: Run, evidence: Evidence[], mode: 'evaluation' | 'probe' = 'evaluation') {
-  const fullEvaluation = Boolean(run.guide) && mode === 'evaluation';
+export async function grade(run: Run, evidence: Evidence[], mode: 'evaluation' | 'probe' | 'recovery' = 'evaluation') {
+  const fullEvaluation = Boolean(run.guide) && mode !== 'probe';
   if (fullEvaluation) {
     const missing = missingPasses(evidence);
     if (missing.length) throw Error('Incomplete judge inspection; jury review required for missing passes: ' + missing.join(', '));
@@ -149,7 +149,8 @@ export async function grade(run: Run, evidence: Evidence[], mode: 'evaluation' |
     throw Error(
       'The judge did not record both inspection and cross-check evidence.',
     );
-  const scoringEnd = Math.min(run.until - 1500, Date.now() + 85_000);
+  const scoringLimit = mode === 'recovery' ? 235_000 : 85_000;
+  const scoringEnd = Math.min(run.until - 1500, Date.now() + scoringLimit);
   const refs = new Set(evidence.map((e) => e.ref));
   const calibrated = fullEvaluation && run.guide?.revision === eventGuideRevision;
   const schema = calibrated ? calibratedCardSchema : run.guide ? officialCardSchema : cardSchema;
@@ -162,7 +163,7 @@ export async function grade(run: Run, evidence: Evidence[], mode: 'evaluation' |
         system,
         maxRetries: 2,
         maxOutputTokens: run.guide ? 11500 : 6000,
-        abortSignal: AbortSignal.timeout(timeLeft(scoringEnd, 85_000)),
+        abortSignal: AbortSignal.timeout(timeLeft(scoringEnd, scoringLimit)),
         output: Output.object({
           schema,
         }),
