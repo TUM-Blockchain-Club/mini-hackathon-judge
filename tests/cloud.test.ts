@@ -169,7 +169,7 @@ test(
       const plan = await call('plan', 'one', { turn: 1, phase: 'crosscheck' });
       assert.deepEqual(await plan.json(), {
         commands: ['cat file.txt'],
-        covered: true,
+        covered: false,
       });
       assert.equal(
         (await call('observe', 'one', { ...obs, ref: 'V01-1' })).status,

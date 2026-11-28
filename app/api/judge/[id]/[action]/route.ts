@@ -75,7 +75,7 @@ export async function POST(
       try {
         await planInspection(run, evidence, 'inspect', 1);
         stage = 'scorecard';
-        const { points } = await grade(run, evidence);
+        const { points } = await grade(run, evidence, 'probe');
         return Response.json({ points });
       } catch (err) {
         const status =

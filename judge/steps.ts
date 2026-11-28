@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { db } from '../lib/db';
 import { openaiModel, judgeProviderOptions } from './openai';
 import { grade, system, timeLeft, type Run } from './model';
+import { evidenceExcerpt, inspectionMethod, inspectionPasses } from './inspection';
 export type { Run } from './model';
 export async function claim(id: string, owner: string): Promise<Run | null> {
   'use step';
@@ -148,7 +149,7 @@ async function collectEvidence(
     providerOptions: judgeProviderOptions,
     system,
     maxRetries: 1,
-    maxOutputTokens: 1100,
+    maxOutputTokens: 4000,
     abortSignal: signal,
     stopWhen: stepCountIs(2),
     prepareStep: ({ stepNumber }) => ({
@@ -168,10 +169,12 @@ async function collectEvidence(
         run.guide && run.focus.startsWith('tax-')
           ? '/srv/reference/taxtool-sample contains the official transactions.csv, prices.csv and expected-result.json. Compare submitted output against these independent fixtures.'
           : undefined,
+      method: inspectionMethod,
+      objective: inspectionPasses[phase][turn - 1] ?? 'Resolve the most important remaining uncertainty, or conclude COVERED.',
       priorityCriterion: run.criteria[(turn - 1) % run.criteria.length],
       observations: prev.map((o) => ({
         ...o,
-        output: o.output.slice(0, o.ref === 'inventory' ? 5500 : 1300),
+        output: evidenceExcerpt(o.output, o.ref === 'inventory' ? 5500 : 2600),
       })),
       task:
         phase === 'inspect'
@@ -216,7 +219,7 @@ async function collectEvidence(
   });
   return (
     result.text.trim().endsWith('COVERED') &&
-    turn >= 2 &&
+    turn >= inspectionPasses[phase].length &&
     prev.some((o) => o.ref.startsWith(phase === 'inspect' ? 'I' : 'V'))
   );
 }

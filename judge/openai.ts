@@ -51,7 +51,7 @@ async function settle(id: string, amount: number) {
 }
 
 export const judgeProviderOptions = {
-  openai: { store: false, serviceTier: 'default', reasoningEffort: 'low' },
+  openai: { store: false, serviceTier: 'default', reasoningEffort: 'medium' },
 } as const;
 
 export function openaiModel(model: string, runId: string | null = null) {
