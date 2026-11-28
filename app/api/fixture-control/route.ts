@@ -19,6 +19,7 @@ const builder = 'judge-build@tbc-mini-hackathon-judge.iam.gserviceaccount.com';
 // A project operator can test the production dispatch path with a fixed fixture.
 // This identity has no organizer capabilities and cannot start an event batch.
 export async function POST(request: Request) {
+  let stage = "auth";
   try {
     const token = request.headers
       .get('Authorization')
@@ -61,31 +62,45 @@ export async function POST(request: Request) {
     }
     if (action !== 'start') throw new InputError('Unknown rehearsal action.',400);
     if (Date.now() > Date.parse('2026-11-28T15:17:38.035879+00:00')) throw new InputError('Rehearsal dispatch expired.',410);
+    stage = 'launcher';
     const launcher = await cloudLauncher();
+    stage = 'guide';
     const guide = await launcher.approvedGuide();
     const form = new FormData();
     form.set('repository',repository);
+    stage = 'capture';
     const data = await capture(form);
     if (data.source !== expected) throw new InputError('Sample commit changed.',409);
     const [team] = await sql.begin(async tx => {
+    stage = 'create schema';
       await tx.unsafe('CREATE SCHEMA fixture_cc1496b7');
       await tx.unsafe('SET LOCAL search_path TO fixture_cc1496b7, pg_catalog');
+    stage = 'initialize tables';
       await tx.unsafe(schemaSQL);
+    stage = 'set run ID';
       await tx.unsafe("ALTER TABLE fixture_cc1496b7.judge_runs ALTER COLUMN id SET DEFAULT 'cc1496b7-03ff-49c3-b512-a6b1d60e7b15'::uuid");
       await tx`UPDATE fixture_cc1496b7.event_settings SET deadline=clock_timestamp()+interval '1 hour' WHERE singleton`;
+    stage = 'create fixture team';
       return tx`INSERT INTO fixture_cc1496b7.teams(name,code_hash) VALUES ('Fee_Fixture', 'synthetic-only') RETURNING id`;
     });
+    stage = 'save sample';
     const receipt = await saveSubmission(team.id,'Two example fee quotes','exchange-own',data,'Check the percentage fee and minimum fee on two synthetic orders.','Offline example of an exchange fee calculation.');
     // Move only the rehearsal intake clock forward to its commit cutoff.
     await sql.begin(async tx => {
       await tx`UPDATE fixture_cc1496b7.submissions SET submitted_at=clock_timestamp()-interval '7 minutes' WHERE id=${receipt.id}`;
       await tx`UPDATE fixture_cc1496b7.event_settings SET deadline=clock_timestamp()-interval '5 minutes 2 seconds' WHERE singleton`;
     });
+    stage = 'freeze sample';
     const jobs = await freezeBatch(true,{model:judgeModelId,snapshot:launcher.snapshot,approvedGuide:guide});
     if (jobs.length !== 1 || jobs[0] !== runId) throw new InputError('Isolated fixture did not freeze.',409);
+    stage = 'dispatch';
     const operation = await launcher.start(runId);
     return Response.json({runId,operation,source:data.source});
   } catch (err) {
+    if (stage !== 'auth' && !(err instanceof InputError)) {
+      const e=err as {code?:string;message?:string};
+      return Response.json({stage,code:e.code,problem:e.code ? e.message?.slice(0,180) : 'Internal error'}, {status:503});
+    }
     return failure(err);
   }
 }
