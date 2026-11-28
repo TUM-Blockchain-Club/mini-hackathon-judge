@@ -1,5 +1,6 @@
 import { InputError } from '../lib/db';
 import { digest } from '../lib/artifacts';
+export const eventGuideRevision = 'd91b2b3c671a84b8f6cb325bd8e6bfb41858e8a7d56f305915986af2d85cbb40';
 const sections = {
   exchange: ['### 2.1', '### 2.2', 'EX-'],
   wallet: ['### 2.2', '### 2.3', 'WA-'],

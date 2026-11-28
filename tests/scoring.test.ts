@@ -66,3 +66,24 @@ test('judging excludes commits after the inclusive Berlin cutoff and never falls
   assert.equal(await cutoffArchive(source, cutoff), null);
   assert.equal(calls.mock.callCount(), 3);
 });
+
+test('calibrated credit agrees with the finding, effort checklist and applicability', async () => {
+  const { checkCriterionConsistency } = await import('../judge/official');
+  const evidence = [{ ref: 'V01-1', location: 'example.txt' }];
+  const card = {
+    correctnessFinding: 'changes_reader_conclusion' as const,
+    efficiencyApplicable: true, juryQuestions: ['Show the result.'],
+    rows: ['S1', 'S2', 'S3', 'S4'].map((id, i) => ({
+      id, points: [0, 5, 15, 2.5][i], reason: 'Evidence reviewed', evidence,
+    })),
+    checks: [{ id: 'R0-7', checked: 'Effort', result: 'Update trigger', effect: 'Partial',
+      label: 'independently verified' as const, credit: 'half' as const, violation: false, evidence }],
+  };
+  checkCriterionConsistency(card);
+  assert.throws(() => checkCriterionConsistency({ ...card, correctnessFinding: 'partially_supported' }), /S1/);
+  assert.throws(() => checkCriterionConsistency({ ...card, efficiencyApplicable: false }), /S4/);
+  card.rows[3].points = 0;
+  assert.throws(() => checkCriterionConsistency(card), /S4/);
+  checkCriterionConsistency({ ...card, efficiencyApplicable: false,
+    checks: [{ ...card.checks[0], label: 'not applicable', credit: 'not applicable' }] });
+});

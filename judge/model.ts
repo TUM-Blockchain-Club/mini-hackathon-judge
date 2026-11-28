@@ -4,8 +4,8 @@ import { InputError } from '../lib/db';
 import { z } from 'zod';
 import { evidenceExcerpt, inspectionMethod, inspectionPasses, missingPasses, roundPrefix } from './inspection';
 import { cardSchema, scoreCard, type Criterion } from './rubric';
-import { officialCardSchema, validateOfficial } from './official';
-import type { trackGuide } from './guide';
+import { calibratedCardSchema, checkCriterionConsistency, officialCardSchema, validateOfficial } from './official';
+import { eventGuideRevision, type trackGuide } from './guide';
 
 export type Run = {
   guide?: ReturnType<typeof trackGuide>;
@@ -144,7 +144,8 @@ export async function grade(run: Run, evidence: Evidence[], mode: 'evaluation' |
     );
   const scoringEnd = Math.min(run.until - 1500, Date.now() + 85_000);
   const refs = new Set(evidence.map((e) => e.ref));
-  const schema = run.guide ? officialCardSchema : cardSchema;
+  const calibrated = fullEvaluation && run.guide?.revision === eventGuideRevision;
+  const schema = calibrated ? calibratedCardSchema : run.guide ? officialCardSchema : cardSchema;
   let correction: string | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -174,6 +175,9 @@ export async function grade(run: Run, evidence: Evidence[], mode: 'evaluation' |
             ...(run.guide ? { allowedPoints: [0, c.max / 2, c.max] } : {}),
           })),
           requiredChecks: run.guide?.ids,
+          findingInstructions: calibrated
+            ? 'Select correctnessFinding before assigning points. If independent evidence shows that correcting an in-scope case changes a reader decision covered by the main claim, choose changes_reader_conclusion even when many other cases pass. Follow the approved guide anchors. Match S4 to the R0-7 assessment using the submitted effort and maintenance evidence. Missing a required artifact can establish an omission; blocked verification of a claimed result needs a jury question identifying the evidence that would settle it.'
+            : undefined,
           responseFormat: z.toJSONSchema(schema),
           verificationInstructions: 'Weigh the actual substance of the evidence. Trace a decisive award or deduction to a verification observation. Explain its expected versus actual result, scope and impact. Reconcile contradictory outputs; a passing supplied suite does not override a reproducible contrary result. Distinguish a confirmed defect from an untested possibility and avoid penalizing the same defect twice without separate criterion-specific impact.',
           responseInstructions:
@@ -184,6 +188,7 @@ export async function grade(run: Run, evidence: Evidence[], mode: 'evaluation' |
             : 'Return one row per criterion. Apply the point anchors. Cite observed evidence refs with file/cell/command locations. If team evidence is missing, cite the inspected locations and explain the gap.',
         }),
       });
+      if (calibrated) checkCriterionConsistency(calibratedCardSchema.parse(output));
       const points = run.guide
         ? validateOfficial(
             officialCardSchema.parse(output),

@@ -83,12 +83,13 @@ vi.mock('ai', async (load) => {
       }
       return {
         output: {
+          correctnessFinding: 'partially_supported',
           checks: input.guide.ids.map((id: string) => ({
             id,
             checked: 'Read fixture',
             result: 'Fixture agrees',
             label: 'independently verified',
-            credit: 'full',
+            credit: id === 'R0-7' ? 'half' : 'full',
             effect: 'Supports S1',
             violation: false,
             evidence: [{ ref: 'V01-1', location: 'result.md line 1' }],

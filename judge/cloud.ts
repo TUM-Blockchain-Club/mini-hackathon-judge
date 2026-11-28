@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { getVercelOidcToken } from '@vercel/oidc';
-import { validateGuide } from './guide';
+import { eventGuideRevision, validateGuide } from './guide';
 import { InputError } from '../lib/db';
 
 const project = 'tbc-mini-hackathon-judge';
@@ -86,7 +86,7 @@ export async function cloudLauncher() {
     snapshot: container.image as string,
     async approvedGuide() {
       const res = await fetch(
-        'https://storage.googleapis.com/storage/v1/b/tbc-mini-hackathon-judge-private-guide-60883640786/o/approved-d91b2b3c671a.md?alt=media',
+        `https://storage.googleapis.com/storage/v1/b/tbc-mini-hackathon-judge-private-guide-60883640786/o/approved-${eventGuideRevision.slice(0, 12)}.md?alt=media`,
         {
           headers,
           cache: 'no-store',
@@ -100,8 +100,7 @@ export async function cloudLauncher() {
         );
       const guide = await res.text();
       if (
-        createHash('sha256').update(guide).digest('hex') !==
-        'd91b2b3c671a84b8f6cb325bd8e6bfb41858e8a7d56f305915986af2d85cbb40'
+        createHash('sha256').update(guide).digest('hex') !== eventGuideRevision
       )
         throw new InputError(
           'The private guide does not match the approved revision. Restore the approved file before starting.',

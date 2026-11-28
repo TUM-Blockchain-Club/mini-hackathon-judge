@@ -67,6 +67,28 @@ export const officialCardSchema = cardSchema.extend({
   efficiencyApplicable: z.boolean(),
   juryQuestions: z.array(z.string().min(1).max(600)).min(1).max(8),
 });
+const correctnessPoints = {
+  supported: 20,
+  partially_supported: 10,
+  changes_reader_conclusion: 0,
+  no_assessable_result: 0,
+} as const;
+
+export const calibratedCardSchema = officialCardSchema.extend({
+  correctnessFinding: z.enum(['supported', 'partially_supported', 'changes_reader_conclusion', 'no_assessable_result']),
+});
+
+export function checkCriterionConsistency(card: z.infer<typeof calibratedCardSchema>) {
+  const expected = correctnessPoints[card.correctnessFinding];
+  if (card.rows.find(row => row.id === 'S1')?.points !== expected)
+    throw Error('S1 must agree with the reported correctness finding, which gives ' + expected + ' points.');
+  const effort = card.checks.find(check => check.id === 'R0-7');
+  const levels = { full: 5, half: 2.5, none: 0, 'not applicable': 0 };
+  if (!effort || card.efficiencyApplicable === (effort.credit === 'not applicable') ||
+      card.rows.find(row => row.id === 'S4')?.points !== levels[effort.credit])
+    throw Error('Reconcile the effort evidence and credit in R0-7 with applicability and points in S4.');
+}
+
 export type OfficialCard = z.infer<typeof officialCardSchema>;
 export function officialPoints(card: Card, applicable: boolean) {
   const max = applicable ? 50 : 45;
