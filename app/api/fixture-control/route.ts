@@ -4,7 +4,6 @@ import { db, InputError } from '@/lib/db';
 import { failure } from '@/lib/http';
 import { capture } from '@/lib/artifacts';
 import { saveSubmission, freezeBatch } from '@/lib/fixture-store';
-import { schemaSQL } from '@/lib/fixture-schema';
 
 export const maxDuration = 120;
 const runId = 'cc1496b7-03ff-49c3-b512-a6b1d60e7b15';
@@ -39,24 +38,24 @@ export async function POST(request: Request) {
     const action = new URL(request.url).searchParams.get('action');
     const sql = db();
     if (action === 'status') {
-      const [exists] = await sql`SELECT to_regclass('fixture_cc1496b7.judge_runs') IS NOT NULL AS present`;
+      const [exists] = await sql`SELECT to_regclass('fixture_cc1496b7_judge_runs') IS NOT NULL AS present`;
       if (!exists.present) return Response.json({ present: false });
       const [run] = await sql`SELECT j.phase,j.worker,j.issue,j.points,j.scorecard,j.archive_source,j.archive_digest,
         j.rubric->'guide'->>'revision' AS guide_sha, j.model,j.snapshot,s.source,s.digest,
         e.started_at,j.until_at
-        FROM fixture_cc1496b7.judge_runs j JOIN fixture_cc1496b7.submissions s ON s.id=j.submission_id
-        CROSS JOIN fixture_cc1496b7.event_settings e WHERE j.id=${runId}`;
-      const evidence = await sql`SELECT ref,command,output FROM fixture_cc1496b7.observations WHERE run_id=${runId} ORDER BY ref`;
+        FROM fixture_cc1496b7_judge_runs j JOIN fixture_cc1496b7_submissions s ON s.id=j.submission_id
+        CROSS JOIN fixture_cc1496b7_event_settings e WHERE j.id=${runId}`;
+      const evidence = await sql`SELECT ref,command,output FROM fixture_cc1496b7_observations WHERE run_id=${runId} ORDER BY ref`;
       const [meter] = await sql`SELECT count(*) AS requests,sum(coalesce(settled_micros,ceiling_micros)) AS metered_micros FROM judge_token_charges WHERE run_id=${runId}`;
       return Response.json({ present:true, run, evidence, meter }, { headers: {'Cache-Control':'no-store'} });
     }
     if (action === 'cleanup') {
       await sql.begin(async tx => {
-        const [exists] = await tx`SELECT to_regclass('fixture_cc1496b7.judge_runs') IS NOT NULL AS present`;
+        const [exists] = await tx`SELECT to_regclass('fixture_cc1496b7_judge_runs') IS NOT NULL AS present`;
         if (!exists.present) return;
-        const active = await tx`SELECT id FROM fixture_cc1496b7.judge_runs WHERE phase NOT IN ('complete','review') AND until_at>clock_timestamp() FOR UPDATE`;
+        const active = await tx`SELECT id FROM fixture_cc1496b7_judge_runs WHERE phase NOT IN ('complete','review') AND until_at>clock_timestamp() FOR UPDATE`;
         if (active.length) throw new InputError('Rehearsal still active.',409);
-        await tx.unsafe('DROP SCHEMA fixture_cc1496b7 CASCADE');
+        await tx.unsafe('DROP TABLE fixture_cc1496b7_observations, fixture_cc1496b7_judge_runs, fixture_cc1496b7_submissions, fixture_cc1496b7_teams, fixture_cc1496b7_event_settings');
       });
       return Response.json({removed:true});
     }
@@ -72,23 +71,29 @@ export async function POST(request: Request) {
     const data = await capture(form);
     if (data.source !== expected) throw new InputError('Sample commit changed.',409);
     const [team] = await sql.begin(async tx => {
-    stage = 'create schema';
-      await tx.unsafe('CREATE SCHEMA fixture_cc1496b7');
-      await tx.unsafe('SET LOCAL search_path TO fixture_cc1496b7, pg_catalog');
-    stage = 'initialize tables';
-      await tx.unsafe(schemaSQL);
+      stage = 'create fixture tables';
+      for (const name of ['event_settings','teams','submissions','judge_runs','observations']) {
+        const table = 'fixture_cc1496b7_' + name;
+        await tx.unsafe('CREATE TABLE ' + table + ' (LIKE ' + name + ' INCLUDING ALL)');
+        await tx.unsafe('ALTER TABLE ' + table + ' ENABLE ROW LEVEL SECURITY');
+        await tx.unsafe('REVOKE ALL ON TABLE ' + table + ' FROM PUBLIC');
+        const roles = await tx`SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated')`;
+        for (const role of roles)
+          await tx.unsafe('REVOKE ALL ON TABLE ' + table + ' FROM ' + role.rolname);
+      }
+      await tx`INSERT INTO fixture_cc1496b7_event_settings(singleton) VALUES(true)`;
     stage = 'set run ID';
-      await tx.unsafe("ALTER TABLE fixture_cc1496b7.judge_runs ALTER COLUMN id SET DEFAULT 'cc1496b7-03ff-49c3-b512-a6b1d60e7b15'::uuid");
-      await tx`UPDATE fixture_cc1496b7.event_settings SET deadline=clock_timestamp()+interval '1 hour' WHERE singleton`;
+      await tx.unsafe("ALTER TABLE fixture_cc1496b7_judge_runs ALTER COLUMN id SET DEFAULT 'cc1496b7-03ff-49c3-b512-a6b1d60e7b15'::uuid");
+      await tx`UPDATE fixture_cc1496b7_event_settings SET deadline=clock_timestamp()+interval '1 hour' WHERE singleton`;
     stage = 'create fixture team';
-      return tx`INSERT INTO fixture_cc1496b7.teams(name,code_hash) VALUES ('Fee_Fixture', 'synthetic-only') RETURNING id`;
+      return tx`INSERT INTO fixture_cc1496b7_teams(name,code_hash) VALUES ('Fee_Fixture', 'synthetic-only') RETURNING id`;
     });
     stage = 'save sample';
     const receipt = await saveSubmission(team.id,'Two example fee quotes','exchange-own',data,'Check the percentage fee and minimum fee on two synthetic orders.','Offline example of an exchange fee calculation.');
     // Move only the rehearsal intake clock forward to its commit cutoff.
     await sql.begin(async tx => {
-      await tx`UPDATE fixture_cc1496b7.submissions SET submitted_at=clock_timestamp()-interval '7 minutes' WHERE id=${receipt.id}`;
-      await tx`UPDATE fixture_cc1496b7.event_settings SET deadline=clock_timestamp()-interval '5 minutes 2 seconds' WHERE singleton`;
+      await tx`UPDATE fixture_cc1496b7_submissions SET submitted_at=clock_timestamp()-interval '7 minutes' WHERE id=${receipt.id}`;
+      await tx`UPDATE fixture_cc1496b7_event_settings SET deadline=clock_timestamp()-interval '5 minutes 2 seconds' WHERE singleton`;
     });
     stage = 'freeze sample';
     const jobs = await freezeBatch(true,{model:judgeModelId,snapshot:launcher.snapshot,approvedGuide:guide});

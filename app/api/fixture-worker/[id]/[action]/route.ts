@@ -25,7 +25,7 @@ const evidenceInput = z.object({
 async function history(id: string) {
   return db()<
     Evidence[]
-  >`SELECT ref,command,output FROM fixture_cc1496b7.observations WHERE run_id=${id} ORDER BY ref`;
+  >`SELECT ref,command,output FROM fixture_cc1496b7_observations WHERE run_id=${id} ORDER BY ref`;
 }
 
 export async function POST(
@@ -42,8 +42,8 @@ export async function POST(
     const sql = db();
     if (action === 'claim') {
       const [row] =
-        await sql`UPDATE fixture_cc1496b7.judge_runs j SET worker=${owner},phase=CASE WHEN worker IS NULL THEN 'inspecting' ELSE phase END
-        FROM fixture_cc1496b7.submissions s WHERE j.id=${id} AND s.id=j.submission_id AND (j.worker IS NULL OR j.worker=${owner})
+        await sql`UPDATE fixture_cc1496b7_judge_runs j SET worker=${owner},phase=CASE WHEN worker IS NULL THEN 'inspecting' ELSE phase END
+        FROM fixture_cc1496b7_submissions s WHERE j.id=${id} AND s.id=j.submission_id AND (j.worker IS NULL OR j.worker=${owner})
         AND j.phase NOT IN ('complete','review') AND j.until_at>clock_timestamp()
         RETURNING j.until_at,s.filename,coalesce(j.archive_digest,s.digest) AS digest,octet_length(coalesce(j.archive_content,s.content)) AS size,(j.rubric ? 'guide' AND s.focus LIKE 'tax-%') AS tax`;
       return Response.json(
@@ -61,7 +61,7 @@ export async function POST(
     }
     const [row] =
       await sql`SELECT j.phase,j.until_at,j.model,j.rubric,j.snapshot,j.submission_id,s.focus,s.own_topic
-      FROM fixture_cc1496b7.judge_runs j JOIN fixture_cc1496b7.submissions s ON s.id=j.submission_id WHERE j.id=${id} AND j.worker=${owner}`;
+      FROM fixture_cc1496b7_judge_runs j JOIN fixture_cc1496b7_submissions s ON s.id=j.submission_id WHERE j.id=${id} AND j.worker=${owner}`;
     if (!row) throw new InputError('Run is owned by another execution.', 403);
     if (action === 'finalize' && row.phase === 'complete')
       return Response.json({ ok: true });
@@ -71,7 +71,7 @@ export async function POST(
       const { issue } = z
         .object({ issue: z.string().min(1).max(500) })
         .parse(await req.json());
-      await sql`UPDATE fixture_cc1496b7.judge_runs SET phase='review',issue=${issue} WHERE id=${id} AND worker=${owner} AND phase NOT IN ('complete','review')`;
+      await sql`UPDATE fixture_cc1496b7_judge_runs SET phase='review',issue=${issue} WHERE id=${id} AND worker=${owner} AND phase NOT IN ('complete','review')`;
       return Response.json({ ok: true });
     }
     const until = +row.until_at;
@@ -94,7 +94,7 @@ export async function POST(
         if (!value || !/^([0-9]|1[0-9]|2[0-3])$/.test(value))
           throw new InputError('Invalid artifact chunk.');
         const [piece] =
-          await sql`SELECT substring(coalesce(j.archive_content,s.content) from ${Number(value) * chunkSize + 1}::int for ${chunkSize}::int) AS bytes FROM fixture_cc1496b7.submissions s JOIN fixture_cc1496b7.judge_runs j ON j.submission_id=s.id WHERE j.id=${id}`;
+          await sql`SELECT substring(coalesce(j.archive_content,s.content) from ${Number(value) * chunkSize + 1}::int for ${chunkSize}::int) AS bytes FROM fixture_cc1496b7_submissions s JOIN fixture_cc1496b7_judge_runs j ON j.submission_id=s.id WHERE j.id=${id}`;
         return new Response(new Uint8Array(piece.bytes), {
           headers: {
             'Content-Type': 'application/octet-stream',
@@ -106,8 +106,8 @@ export async function POST(
         const o = evidenceInput.parse(await req.json());
         if (o.ref.startsWith('V') && Date.now() < until - 300_000)
           throw new InputError('Verification opens at minute ten.', 409);
-        await sql`INSERT INTO fixture_cc1496b7.observations(run_id,ref,command,output)
-          SELECT id,${o.ref},${o.command.replaceAll('\0', '')},${o.output.replaceAll('\0', '').slice(0, 6500)} FROM fixture_cc1496b7.judge_runs
+        await sql`INSERT INTO fixture_cc1496b7_observations(run_id,ref,command,output)
+          SELECT id,${o.ref},${o.command.replaceAll('\0', '')},${o.output.replaceAll('\0', '').slice(0, 6500)} FROM fixture_cc1496b7_judge_runs
           WHERE id=${id} AND worker=${owner} AND phase IN ('inspecting','cross-checking') AND until_at>clock_timestamp()
           ON CONFLICT(run_id,ref) DO NOTHING`;
         break;
@@ -119,7 +119,7 @@ export async function POST(
           throw new InputError('Invalid verification round.', 409);
         if (Date.now() >= until - (verify ? 65_000 : 300_000) - 1500)
           return Response.json({ commands: [], covered: true });
-        await sql`UPDATE fixture_cc1496b7.judge_runs SET phase=${verify ? 'cross-checking' : 'inspecting'} WHERE id=${id} AND worker=${owner} AND phase IN ('inspecting','cross-checking')`;
+        await sql`UPDATE fixture_cc1496b7_judge_runs SET phase=${verify ? 'cross-checking' : 'inspecting'} WHERE id=${id} AND worker=${owner} AND phase IN ('inspecting','cross-checking')`;
         return Response.json(
           await planInspection(run, await history(id), phase, turn),
         );
@@ -128,7 +128,7 @@ export async function POST(
         if (Date.now() < until - 300_000)
           throw new InputError('Cross-check required.', 409);
         const updated =
-          await sql`UPDATE fixture_cc1496b7.judge_runs SET phase='scoring' WHERE id=${id} AND worker=${owner} AND phase='cross-checking' RETURNING id`;
+          await sql`UPDATE fixture_cc1496b7_judge_runs SET phase='scoring' WHERE id=${id} AND worker=${owner} AND phase='cross-checking' RETURNING id`;
         if (!updated.length)
           throw new InputError(
             'Scoring is already active or the cross-check is incomplete.',
@@ -136,7 +136,7 @@ export async function POST(
           );
         const { points, output } = await grade(run, await history(id));
         const saved =
-          await sql`UPDATE fixture_cc1496b7.judge_runs SET points=${points},scorecard=${sql.json(output)},phase='complete',issue=NULL
+          await sql`UPDATE fixture_cc1496b7_judge_runs SET points=${points},scorecard=${sql.json(output)},phase='complete',issue=NULL
           WHERE id=${id} AND worker=${owner} AND phase='scoring' AND until_at>clock_timestamp() RETURNING id`;
         if (!saved.length)
           throw new InputError('Scorecard missed the deadline.', 409);
