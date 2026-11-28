@@ -1,0 +1,91 @@
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { cloudLauncher, judgeModelId } from '@/judge/cloud';
+import { db, InputError } from '@/lib/db';
+import { failure } from '@/lib/http';
+import { capture } from '@/lib/artifacts';
+import { saveSubmission, freezeBatch } from '@/lib/fixture-store';
+import { schemaSQL } from '@/lib/fixture-schema';
+
+export const maxDuration = 120;
+const runId = 'cc1496b7-03ff-49c3-b512-a6b1d60e7b15';
+const repository = 'https://github.com/ardatas/lightup-judge-two-test-fixture';
+const expected = repository + '/commit/8722cdf36cb1d0bd1204fbbed07636936c9f3860';
+const keys = createRemoteJWKSet(
+  new URL('https://www.googleapis.com/oauth2/v3/certs'),
+);
+const audience = 'https://mini-hackathon-judge.vercel.app/api/fixture-control';
+const builder = 'judge-build@tbc-mini-hackathon-judge.iam.gserviceaccount.com';
+
+// A project operator can test the production dispatch path with a fixed fixture.
+// This identity has no organizer capabilities and cannot start an event batch.
+export async function POST(request: Request) {
+  try {
+    const token = request.headers
+      .get('Authorization')
+      ?.match(/^Bearer (\S+)$/)?.[1];
+    if (!token) throw new InputError('Google operator identity required.', 401);
+    const verified = await jwtVerify(token, keys, {
+      issuer: 'https://accounts.google.com',
+      audience,
+      algorithms: ['RS256'],
+    }).catch(() => null);
+    if (
+      verified?.payload.email !== builder ||
+      verified.payload.email_verified !== true
+    )
+      throw new InputError('Invalid cloud operator identity.', 403);
+
+    const action = new URL(request.url).searchParams.get('action');
+    const sql = db();
+    if (action === 'status') {
+      const [exists] = await sql`SELECT to_regclass('fixture_cc1496b7.judge_runs') IS NOT NULL AS present`;
+      if (!exists.present) return Response.json({ present: false });
+      const [run] = await sql`SELECT j.phase,j.worker,j.issue,j.points,j.scorecard,j.archive_source,j.archive_digest,
+        j.rubric->'guide'->>'revision' AS guide_sha, j.model,j.snapshot,s.source,s.digest,
+        e.started_at,j.until_at
+        FROM fixture_cc1496b7.judge_runs j JOIN fixture_cc1496b7.submissions s ON s.id=j.submission_id
+        CROSS JOIN fixture_cc1496b7.event_settings e WHERE j.id=${runId}`;
+      const evidence = await sql`SELECT ref,command,output FROM fixture_cc1496b7.observations WHERE run_id=${runId} ORDER BY ref`;
+      const [meter] = await sql`SELECT count(*) AS requests,sum(coalesce(settled_micros,ceiling_micros)) AS metered_micros FROM judge_token_charges WHERE run_id=${runId}`;
+      return Response.json({ present:true, run, evidence, meter }, { headers: {'Cache-Control':'no-store'} });
+    }
+    if (action === 'cleanup') {
+      await sql.begin(async tx => {
+        const [exists] = await tx`SELECT to_regclass('fixture_cc1496b7.judge_runs') IS NOT NULL AS present`;
+        if (!exists.present) return;
+        const active = await tx`SELECT id FROM fixture_cc1496b7.judge_runs WHERE phase NOT IN ('complete','review') AND until_at>clock_timestamp() FOR UPDATE`;
+        if (active.length) throw new InputError('Rehearsal still active.',409);
+        await tx.unsafe('DROP SCHEMA fixture_cc1496b7 CASCADE');
+      });
+      return Response.json({removed:true});
+    }
+    if (action !== 'start') throw new InputError('Unknown rehearsal action.',400);
+    if (Date.now() > Date.parse('2026-11-28T15:17:38.035879+00:00')) throw new InputError('Rehearsal dispatch expired.',410);
+    const launcher = await cloudLauncher();
+    const guide = await launcher.approvedGuide();
+    const form = new FormData();
+    form.set('repository',repository);
+    const data = await capture(form);
+    if (data.source !== expected) throw new InputError('Sample commit changed.',409);
+    const [team] = await sql.begin(async tx => {
+      await tx.unsafe('CREATE SCHEMA fixture_cc1496b7');
+      await tx.unsafe('SET LOCAL search_path TO fixture_cc1496b7, pg_catalog');
+      await tx.unsafe(schemaSQL);
+      await tx.unsafe("ALTER TABLE fixture_cc1496b7.judge_runs ALTER COLUMN id SET DEFAULT 'cc1496b7-03ff-49c3-b512-a6b1d60e7b15'::uuid");
+      await tx`UPDATE fixture_cc1496b7.event_settings SET deadline=clock_timestamp()+interval '1 hour' WHERE singleton`;
+      return tx`INSERT INTO fixture_cc1496b7.teams(name,code_hash) VALUES ('Fee_Fixture', 'synthetic-only') RETURNING id`;
+    });
+    const receipt = await saveSubmission(team.id,'Two example fee quotes','exchange-own',data,'Check the percentage fee and minimum fee on two synthetic orders.','Offline example of an exchange fee calculation.');
+    // Move only the rehearsal intake clock forward to its commit cutoff.
+    await sql.begin(async tx => {
+      await tx`UPDATE fixture_cc1496b7.submissions SET submitted_at=clock_timestamp()-interval '7 minutes' WHERE id=${receipt.id}`;
+      await tx`UPDATE fixture_cc1496b7.event_settings SET deadline=clock_timestamp()-interval '5 minutes 2 seconds' WHERE singleton`;
+    });
+    const jobs = await freezeBatch(true,{model:judgeModelId,snapshot:launcher.snapshot,approvedGuide:guide});
+    if (jobs.length !== 1 || jobs[0] !== runId) throw new InputError('Isolated fixture did not freeze.',409);
+    const operation = await launcher.start(runId);
+    return Response.json({runId,operation,source:data.source});
+  } catch (err) {
+    return failure(err);
+  }
+}
