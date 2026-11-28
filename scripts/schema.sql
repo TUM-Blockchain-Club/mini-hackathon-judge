@@ -29,6 +29,12 @@ CREATE TABLE IF NOT EXISTS observations (
   run_id uuid NOT NULL REFERENCES judge_runs, ref text NOT NULL, command text NOT NULL,
   output text NOT NULL, PRIMARY KEY(run_id, ref)
 );
+-- Failed attempts retain their evidence separately from a fresh sandbox run.
+CREATE TABLE IF NOT EXISTS judge_run_attempts (
+  run_id uuid NOT NULL REFERENCES judge_runs ON DELETE CASCADE, worker text NOT NULL,
+  until_at timestamptz NOT NULL, issue text, observations jsonb NOT NULL,
+  PRIMARY KEY(run_id, worker)
+);
 CREATE TABLE IF NOT EXISTS login_attempts (
   bucket text PRIMARY KEY, starts timestamptz NOT NULL DEFAULT now(), attempts integer NOT NULL DEFAULT 1
 );
@@ -107,7 +113,7 @@ DECLARE
   api_role text;
   event_schema text := current_schema();
   tables text[] := ARRAY['event_settings','teams','submissions','judge_runs',
-    'observations','login_attempts','team_profiles','team_sessions','admin_accounts',
+    'observations','judge_run_attempts','login_attempts','team_profiles','team_sessions','admin_accounts',
     'admin_sessions','organizer_sessions','pitch_ballots','podium_decisions','jury_decisions','judge_schema_migrations','judge_token_charges'];
   decision_sequence regclass := pg_get_serial_sequence('jury_decisions','id')::regclass;
 BEGIN

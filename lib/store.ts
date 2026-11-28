@@ -227,6 +227,25 @@ export async function freezeBatch(
     return jobs.map((j) => String(j.id));
   });
 }
+export async function retryJudgingRun(id: string, snapshot: string) {
+  await db().begin(async (tx) => {
+    const [run] = await tx`SELECT worker, phase, points, scorecard, snapshot, jury_review
+      FROM judge_runs WHERE id=${id} FOR UPDATE`;
+    if (!run || run.phase !== 'review' || !run.worker || run.points != null ||
+        run.scorecard != null || run.jury_review != null)
+      throw new InputError('Only an interrupted, unscored judging run can be retried.', 409);
+    if (run.snapshot !== snapshot)
+      throw new InputError('Retry requires the original frozen worker image.', 409);
+    await tx`INSERT INTO judge_run_attempts(run_id,worker,until_at,issue,observations)
+      SELECT id,worker,until_at,issue,COALESCE((SELECT jsonb_agg(to_jsonb(o) ORDER BY ref)
+        FROM observations o WHERE o.run_id=j.id),'[]'::jsonb)
+      FROM judge_runs j WHERE id=${id}`;
+    await tx`DELETE FROM observations WHERE run_id=${id}`;
+    await tx`UPDATE judge_runs SET worker=NULL,phase='queued',issue=NULL,
+      until_at=clock_timestamp()+interval '15 minutes' WHERE id=${id}`;
+  });
+}
+
 export async function desk(adminId: string | null = null) {
   const sql = db();
   await sql`UPDATE judge_runs SET phase='review',issue='The 15-minute deadline elapsed before a valid scorecard was saved.' WHERE until_at<=clock_timestamp() AND phase NOT IN ('complete','review')`;

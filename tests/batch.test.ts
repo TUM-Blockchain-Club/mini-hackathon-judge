@@ -25,6 +25,7 @@ test(
       configure,
       saveSubmission,
       freezeBatch,
+      retryJudgingRun,
       desk,
       latestReceipt,
       publicEvent,
@@ -131,6 +132,13 @@ test(
         all.teams.every((t) => t.phase === 'review' && t.points === null),
       );
       assert.equal((await sql`SELECT * FROM observations`).length, 1);
+      await assert.rejects(retryJudgingRun(run.id, 'another image'), /original frozen/);
+      const attempts = await Promise.allSettled([1, 2].map(() => retryJudgingRun(run.id, run.snapshot)));
+      assert.equal(attempts.filter(a => a.status === 'fulfilled').length, 1);
+      assert.deepEqual(await freezeBatch(), [run.id]);
+      const [prior] = await sql`SELECT observations FROM judge_run_attempts WHERE run_id=${run.id}`;
+      assert.equal(prior.observations[0].output, 'result.md');
+      assert.equal((await sql`SELECT * FROM observations WHERE run_id=${run.id}`).length, 0);
     } finally {
       await sql.end();
       await admin.unsafe('DROP SCHEMA ' + schema + ' CASCADE');

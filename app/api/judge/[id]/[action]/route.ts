@@ -22,6 +22,16 @@ const evidenceInput = z.object({
   command: z.string().min(1).max(1600),
   output: z.string().max(7000),
 });
+// Keep provider response bodies and participant content out of desk diagnostics.
+function judgingFailure(error: unknown) {
+  if (error instanceof InputError) return error.message;
+  if (error instanceof Error && error.message.startsWith('Incomplete judge inspection;'))
+    return error.message;
+  if (error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number')
+    return 'Model service returned HTTP ' + error.statusCode + '.';
+  return error instanceof Error ? error.name : 'Unknown service error';
+}
+
 async function history(id: string) {
   return db()<
     Evidence[]
@@ -99,6 +109,7 @@ export async function POST(
         await sql`UPDATE judge_runs j SET worker=${owner},phase=CASE WHEN worker IS NULL THEN 'inspecting' ELSE phase END
         FROM submissions s WHERE j.id=${id} AND s.id=j.submission_id AND (j.worker IS NULL OR j.worker=${owner})
         AND j.phase NOT IN ('complete','review') AND j.until_at>clock_timestamp()
+        AND NOT EXISTS (SELECT 1 FROM judge_run_attempts a WHERE a.run_id=j.id AND a.worker=${owner})
         RETURNING j.until_at,s.filename,coalesce(j.archive_digest,s.digest) AS digest,octet_length(coalesce(j.archive_content,s.content)) AS size,(j.rubric ? 'guide' AND s.focus LIKE 'tax-%') AS tax`;
       return Response.json(
         row
@@ -125,7 +136,7 @@ export async function POST(
       const { issue } = z
         .object({ issue: z.string().min(1).max(500) })
         .parse(await req.json());
-      await sql`UPDATE judge_runs SET phase='review',issue=${issue} WHERE id=${id} AND worker=${owner} AND phase NOT IN ('complete','review')`;
+      await sql`UPDATE judge_runs SET phase='review',issue=COALESCE(issue,${issue}) WHERE id=${id} AND worker=${owner} AND phase NOT IN ('complete','review')`;
       return Response.json({ ok: true });
     }
     const until = +row.until_at;
@@ -175,7 +186,11 @@ export async function POST(
           return Response.json({ commands: [], covered: true });
         await sql`UPDATE judge_runs SET phase=${verify ? 'cross-checking' : 'inspecting'} WHERE id=${id} AND worker=${owner} AND phase IN ('inspecting','cross-checking')`;
         return Response.json(
-          await planInspection(run, await history(id), phase, turn),
+          await planInspection(run, await history(id), phase, turn).catch(async (err: unknown) => {
+            await sql`UPDATE judge_runs SET issue=${'Planning: ' + judgingFailure(err)}
+              WHERE id=${id} AND worker=${owner} AND phase IN ('inspecting','cross-checking')`;
+            throw err;
+          }),
         );
       }
       case 'finalize': {
@@ -188,7 +203,13 @@ export async function POST(
             'Scoring is already active or the cross-check is incomplete.',
             409,
           );
-        const { points, output } = await grade(run, await history(id));
+        const evidence = await history(id);
+        const { points, output } = await grade(run, evidence).catch(async (err: unknown) => {
+          const detail = judgingFailure(err);
+          await sql`UPDATE judge_runs SET issue=${'Final scoring: ' + detail}
+            WHERE id=${id} AND worker=${owner} AND phase='scoring'`;
+          throw err;
+        });
         const saved =
           await sql`UPDATE judge_runs SET points=${points},scorecard=${sql.json(output)},phase='complete',issue=NULL
           WHERE id=${id} AND worker=${owner} AND phase='scoring' AND until_at>clock_timestamp() RETURNING id`;

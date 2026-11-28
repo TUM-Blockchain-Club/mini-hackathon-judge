@@ -326,6 +326,12 @@ export function Organizer({
             )}
             {t.description && <p>{t.description}</p>}
             {t.issue && <p className="alert">{t.issue}</p>}
+            {admin.owner && t.phase === 'review' && t.points == null && !t.jury_review && t.run_id && (
+              <button className="reg-secondary" disabled={!!busy}
+                onClick={() => act('retry', { run: t.run_id }, () => setNotice('Retry dispatched for ' + t.name + '.'))}>
+                Retry judging {t.name}
+              </button>
+            )}
             <div className="actions">
               <strong>
                 Submission{' '}

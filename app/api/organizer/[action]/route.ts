@@ -1,6 +1,6 @@
 import { checkModelAccess } from '@/judge/model';
 import { cloudLauncher, judgeModelId } from '@/judge/cloud';
-import { configure, freezeBatch, desk } from '@/lib/store';
+import { configure, freezeBatch, retryJudgingRun, desk } from '@/lib/store';
 import { sameOrigin, throttle, login, logout, currentAdmin } from '@/lib/auth';
 import { createAdmin, assignSeat, vote, reviewSubmission } from '@/lib/jury';
 import { db, InputError } from '@/lib/db';
@@ -94,6 +94,13 @@ export async function POST(
         case 'settings':
           await configure(String(body.deadline));
           break;
+        case 'retry': {
+          const { run } = z.object({ run: z.uuid() }).parse(body);
+          const launcher = await cloudLauncher();
+          await retryJudgingRun(run, launcher.snapshot);
+          await launcher.start(run);
+          break;
+        }
         case 'judge': {
           const launcher = await cloudLauncher();
           const [event] =
