@@ -219,7 +219,7 @@ export function Organizer({
             </p>
             <p className="subtle">
               {data.deadline
-                ? 'Cutoff ' + eventDate(data.deadline)
+                ? 'Repository commit cutoff ' + eventDate(commitCutoff(new Date(data.deadline)).toISOString())
                 : 'Save a deadline to open submissions.'}
             </p>
             <div className="actions">
@@ -288,7 +288,7 @@ export function Organizer({
                 />
               </label>
               <small>
-                The repository commit cutoff is five minutes after this deadline.
+                The judging batch shows the effective repository commit cutoff.
               </small>
               <button className="reg-secondary" disabled={!!busy || data.started}>
                 Save event settings

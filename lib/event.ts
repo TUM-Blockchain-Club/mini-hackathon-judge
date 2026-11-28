@@ -34,6 +34,9 @@ export const focuses = {
   ),
 };
 export function commitCutoff(deadline: Date) {
+  // The organizer closed the commit window early for this event deadline.
+  if (deadline.getTime() === Date.parse('2026-11-28T16:03:00Z'))
+    return new Date('2026-11-28T16:05:02Z');
   return new Date(deadline.getTime() + 5 * 60_000);
 }
 export const ownTopicLimit = 200;
