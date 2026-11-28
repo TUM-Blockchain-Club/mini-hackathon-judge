@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { desk } from '@/lib/store';
 import { focusLabel } from '@/lib/event';
 
-type Desk = Pick<Awaited<ReturnType<typeof desk>>, 'teams' | 'rubric' | 'pitchCriteria'>;
+type Desk = Pick<Awaited<ReturnType<typeof desk>>, 'teams' | 'rubric' | 'pitchCriteria' | 'jurySize'>;
 const views = ['Standings', 'Submission criteria', 'Pitch criteria'] as const;
 const format = (n: number | null | undefined) =>
   n == null
@@ -31,7 +31,7 @@ export function ProjectOverview({ data }: { data: Desk }) {
     [
       'Pitch ballots',
       projects.reduce((n, t) => n + t.ballots, 0),
-      `of ${projects.length * 3} expected`,
+      `of ${projects.length * data.jurySize} expected`,
     ],
     [
       'Overall scores',
@@ -157,7 +157,7 @@ export function ProjectOverview({ data }: { data: Desk }) {
                             ? 'Pending'
                             : format(t.pitch) + '/50'}
                         </strong>
-                        <small>{t.ballots}/3 ballots</small>
+                        <small>{t.ballots}/{data.jurySize} ballots</small>
                         {t.pitch_means ? (
                           <dl>
                             {data.pitchCriteria.map((c) => (
@@ -182,7 +182,7 @@ export function ProjectOverview({ data }: { data: Desk }) {
             </table>
             {view === 'Pitch criteria' && (
               <p className="desk-note">
-                Each criterion shows the average once all three jurors have
+                Each criterion shows the average once all assigned jurors have
                 voted.
               </p>
             )}

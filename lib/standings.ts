@@ -5,21 +5,21 @@ export type TieDecision = {
   team_order: string[];
   reason: string;
 };
-export function standings(teams: TeamRow[], decisions: TieDecision[]) {
+export function standings(teams: TeamRow[], decisions: TieDecision[], jurySize: number) {
   const rows = teams.map((t) => {
     const historical =
       t.run_id &&
       t.rubric?.version !== officialVersion &&
       t.ballots === 0 &&
       t.legacy_pitch != null;
-    const pitchSum = historical ? t.legacy_pitch! * 3 : t.pitch_sum;
-    const scoredPitch = t.ballots === 3 || historical ? pitchSum / 3 : null;
-    // 900 units per point represents both rescaled ninths and three-juror averages exactly.
+    const pitchSum = historical ? t.legacy_pitch! * (jurySize || 1) : t.pitch_sum;
+    const scoredPitch = historical ? t.legacy_pitch! : jurySize > 0 && t.ballots === jurySize ? pitchSum / jurySize : null;
+    // 900 units per point represents both rescaled ninths and averages from up to three jurors exactly.
     const total =
       t.points != null && scoredPitch != null && !t.jury_review?.disqualified
         ? Math.max(
             0,
-            Math.round(t.points * 900) - (t.late ? 4500 : 0) + pitchSum * 300,
+            Math.round(t.points * 900) - (t.late ? 4500 : 0) + Math.round(scoredPitch * 900),
           )
         : null;
     return {

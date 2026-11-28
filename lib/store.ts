@@ -250,7 +250,7 @@ export async function desk(adminId: string | null = null) {
   const sql = db();
   await sql`UPDATE judge_runs SET phase='review',issue='The 15-minute deadline elapsed before a valid scorecard was saved.' WHERE until_at<=clock_timestamp() AND phase NOT IN ('complete','review')`;
   const [[event], teams, decisions] = await Promise.all([
-    sql`SELECT deadline,started_at,rubric,guide IS NOT NULL AS guide_ready FROM event_settings WHERE singleton`,
+    sql`SELECT deadline,started_at,rubric,guide IS NOT NULL AS guide_ready, (SELECT count(*)::int FROM admin_accounts WHERE seat IS NOT NULL) AS jury_size FROM event_settings WHERE singleton`,
     sql<
       TeamRow[]
     >`SELECT t.id,t.name,t.pitch AS legacy_pitch,b.ballots,b.pitch_sum,b.pitch_means,b.my_ballot,
@@ -259,12 +259,13 @@ export async function desk(adminId: string | null = null) {
       FROM teams t LEFT JOIN LATERAL (SELECT * FROM submissions WHERE team_id=t.id ORDER BY submitted_at DESC,id DESC LIMIT 1) s ON true
       LEFT JOIN judge_runs j ON j.submission_id=s.id
       CROSS JOIN LATERAL (SELECT count(*)::int AS ballots,coalesce(sum(p1+p2+p3+p4),0)::int AS pitch_sum,
-       CASE WHEN count(*)=3 THEN jsonb_build_object('p1',avg(p1),'p2',avg(p2),'p3',avg(p3),'p4',avg(p4)) END AS pitch_means,
+       jsonb_build_object('p1',avg(p1),'p2',avg(p2),'p3',avg(p3),'p4',avg(p4)) AS pitch_means,
        (jsonb_agg(to_jsonb(v)-'admin_id'-'team_id') FILTER (WHERE admin_id=${adminId}::uuid))->0 AS my_ballot
        FROM pitch_ballots v WHERE v.team_id=t.id) b`,
     sql<TieDecision[]>`SELECT * FROM podium_decisions`,
   ]);
   for (const t of teams) {
+    if (!event.jury_size || t.ballots !== event.jury_size) t.pitch_means = null;
     if (t.jury_review && t.scorecard && 'efficiencyApplicable' in t.scorecard) {
       const rows = t.scorecard.rows.map((r) =>
         r.id === 'S1' ? { ...r, points: t.jury_review!.correctness } : r,
@@ -278,6 +279,7 @@ export async function desk(adminId: string | null = null) {
     guideReady: !!event.started_at && !!event.guide_ready,
     rubric: (event.rubric ?? officialRubric) as Rubric,
     pitchCriteria,
-    teams: standings(teams, decisions),
+    jurySize: event.jury_size as number,
+    teams: standings(teams, decisions, event.jury_size),
   };
 }

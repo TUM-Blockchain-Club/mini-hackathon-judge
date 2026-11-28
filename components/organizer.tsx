@@ -120,7 +120,8 @@ export function Organizer({
     if (
       !data.started ||
       !data.teams.some(
-        (t) => t.run_id && !['complete', 'review'].includes(t.phase ?? ''),
+        (t) => (t.run_id && !['complete', 'review'].includes(t.phase ?? '')) ||
+          (t.submission && t.ballots < data.jurySize && t.pitch == null),
       )
     )
       return;
@@ -172,7 +173,7 @@ export function Organizer({
     <>
       <p className="kicker">
         {admin.name} ·{' '}
-        {admin.seat ? 'Juror ' + admin.seat + ' of 3' : 'Event organizer'}
+        {admin.seat ? 'Juror seat ' + admin.seat : 'Event organizer'}
       </p>
       <div className="admin-head">
         <h1>
@@ -346,7 +347,7 @@ export function Organizer({
               </strong>
               <span>
                 Pitch {t.pitch == null ? 'pending' : display(t.pitch) + '/50'} ·{' '}
-                {t.ballots}/3 ballots
+                {t.ballots}/{data.jurySize} ballots
               </span>
               <strong>
                 Overall{' '}

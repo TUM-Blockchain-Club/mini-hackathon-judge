@@ -98,7 +98,7 @@ function previewTeam(sample: Sample): TeamRow {
 }
 
 export function ResultsPreview() {
-  const teams = standings(samples.map(previewTeam), []);
+  const teams = standings(samples.map(previewTeam), [], 3);
   return (
     <>
       <div className="admin-head">
@@ -108,7 +108,7 @@ export function ResultsPreview() {
         </a>
       </div>
       <p>Read-only preview with three fictional submissions.</p>
-      <ProjectOverview data={{ teams, rubric: officialRubric, pitchCriteria }} />
+      <ProjectOverview data={{ teams, jurySize: 3, rubric: officialRubric, pitchCriteria }} />
       <section className="reg-card setup">
         <h2>Project reviews</h2>
         {teams.map((team) => (

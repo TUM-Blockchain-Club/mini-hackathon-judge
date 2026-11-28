@@ -104,7 +104,7 @@ test('three ballots, one late deduction and auditable podium decisions', () => {
     team('d', 50, 150, 2),
     team('e', 0, 0, 3, true),
   ];
-  let rows = standings(data, []);
+  let rows = standings(data, [], 3);
   assert.equal(rows.find((t) => t.id === 'd')?.overall, null);
   assert.equal(rows.find((t) => t.id === 'e')?.overall, 0);
   assert.equal(rows[0].overall, 80);
@@ -117,7 +117,7 @@ test('three ballots, one late deduction and auditable podium decisions', () => {
     team_order: ['c', 'a'],
     reason: 'Jury decision',
   };
-  rows = standings(data, [decision]);
+  rows = standings(data, [decision], 3);
   assert.deepEqual(
     rows.slice(0, 3).map((t) => [t.id, t.place]),
     [
@@ -128,16 +128,27 @@ test('three ballots, one late deduction and auditable podium decisions', () => {
   );
   data[0].pitch_sum--;
   assert.equal(
-    standings(data, [decision]).some((r) => r.decision),
+    standings(data, [decision], 3).some((r) => r.decision),
     false,
   );
   const fraction = standings(
     [team('x', 100 / 3, 100), team('y', 100 / 3 + 10, 70)],
     [],
+    3,
   );
   assert.equal(fraction[0].total, fraction[1].total);
   assert.equal(fraction[0].id, 'x');
   assert.equal(fraction[0].place, 1);
+});
+
+test('results follow the assigned jury size', () => {
+  const row = (ballots: number, sum: number, size: number) =>
+    standings([team('a', 40, sum, ballots)], [], size)[0];
+  assert.equal(row(1, 35, 2).overall, null);
+  assert.equal(row(2, 71, 2).overall, 75.5);
+  assert.equal(row(2, 71, 3).overall, null);
+  assert.equal(row(1, 35, 1).overall, 75);
+  assert.equal(row(0, 0, 0).overall, null);
 });
 
 test('retired guide rows stay out of the frozen instructions and required checks', async () => {
