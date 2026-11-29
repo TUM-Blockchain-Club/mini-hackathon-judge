@@ -78,14 +78,12 @@ try {
   await p.goto(origin + '/login');
   await p.getByRole('heading', { name: 'Team login' }).waitFor();
   await p.goto(origin + '/signup');
-  await p.getByRole('heading', { name: 'Register your team' }).waitFor();
-  await p.reload();
-  await p.getByLabel('Team password', { exact: true }).waitFor();
-  const accountNav = p.getByRole('navigation', { name: 'Team account' });
-  await accountNav.getByRole('link', { name: 'Team login' }).click();
+  await p.getByText('New team signups are locked').waitFor();
   await p.getByRole('heading', { name: 'Team login' }).waitFor();
-  await p.goBack();
-  await p.getByRole('heading', { name: 'Register your team' }).waitFor();
+  assert.equal(await p.getByRole('button', { name: 'Register team' }).count(), 0);
+  await p.getByRole('navigation', { name: 'Team portal' }).getByRole('link', { name: 'Resources' }).click();
+  assert.equal((await p.request.get(origin + '/docs/participant-materials.zip')).status(), 200);
+  await p.getByRole('heading', { name: 'Resources', exact: true }).waitFor();
   await p.goto(origin + '/');
   await p.getByRole('heading', { name: 'Project submission' }).waitFor();
   await p.getByRole('heading', { name: 'Team login' }).waitFor();
@@ -102,36 +100,20 @@ try {
   await p.getByRole('heading', { name: 'Team login' }).waitFor();
   assert.equal(await p.getByLabel('Team access code').count(), 0);
   assert.equal(await p.getByLabel('Project name').count(), 0);
-  const signupLink = accountNav.getByRole('link', { name: 'Sign up your team' });
-  for (const width of [320, 1440]) {
-    await p.setViewportSize({ width, height: 800 });
-    const bounds = await signupLink.boundingBox();
-    assert.ok(bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width);
-  }
-  await signupLink.focus();
-  await p.keyboard.press('Enter');
-  await p.getByRole('heading', { name: 'Register your team' }).waitFor();
-  const signupName = p.getByLabel('Team name', { exact: true });
-  await signupName.fill('Bad name');
-  assert.ok(
-    await signupName.evaluate((input) => input.validity.patternMismatch),
-  );
-  await signupName.fill(name);
+  const fixture = { name, password: teamPassword, members: [
+    { firstName: 'Jae', surname: 'Park' },
+    { firstName: 'Ada', surname: 'Fern' },
+    { firstName: 'Ren', surname: 'Weiss' },
+  ] };
+  assert.equal((await p.request.post(origin + '/api/team/register', { data: fixture })).status(), 403);
+  await desk.goto(origin + '/admin');
+  await desk.locator('input[name=password]').fill(password);
+  await desk.getByRole('button', { name: 'Log in' }).click();
+  await desk.getByRole('link', { name: 'Open judging desk' }).waitFor();
+  assert.equal((await desk.request.post(origin + '/api/admin/teams', { data: fixture })).status(), 201);
+  await p.getByLabel('Team name', { exact: true }).fill(name);
   await p.locator('input[name=password]').fill(teamPassword);
-  const names = [
-    ['Jae', 'Park'],
-    ['Ada', 'Fern'],
-    ['Ren', 'Weiss'],
-  ];
-  assert.equal(await p.getByLabel('First name', { exact: true }).count(), 2);
-  assert.equal(await p.getByRole('button', { name: /Remove member/ }).count(), 0);
-  for (const [i, [first, last]] of names.entries()) {
-    if (i === 2) await p.getByRole('button', { name: 'Add member' }).click();
-    await p.getByLabel('First name', { exact: true }).nth(i).fill(first);
-    await p.getByLabel('Surname', { exact: true }).nth(i).fill(last);
-  }
-  assert.equal(await p.getByRole('button', { name: 'Add member' }).count(), 0);
-  await p.getByRole('button', { name: 'Register team' }).click();
+  await p.getByRole('button', { name: 'Log in' }).click();
   await p.getByRole('button', { name: 'Log out' }).waitFor();
   await p.getByRole('heading', { name: 'Team board' }).waitFor();
   const workspace = p.getByRole('navigation', { name: 'Team workspace' });
@@ -211,23 +193,6 @@ try {
   assert.equal(await p.getByText('Ada Fern').count(), 0);
   const me = await (await p.request.get(origin + '/api/team/me')).json();
   const creds = { name, password: teamPassword, members: me.members };
-  for (const invalid of [
-    'Team Name',
-    'Trailing ',
-    ' Leading',
-    'two-parts',
-    'name.with.dot',
-    'line\nbreak',
-  ]) {
-    assert.equal(
-      (
-        await p.request.post(origin + '/api/team/register', {
-          data: { ...creds, name: invalid },
-        })
-      ).status(),
-      400,
-    );
-  }
   const peers = await Promise.all([browser.newContext(), browser.newContext()]);
   await Promise.all(
     peers.map(async (peer) => {
@@ -253,24 +218,6 @@ try {
   await p.getByRole('button', { name: 'Other teams' }).click();
   await p.getByText('No other teams have registered yet.').waitFor();
   await p.getByRole('button', { name: 'Other teams' }).click();
-  for (const members of [[], [me.members[0]], [...me.members, me.members[0]]]) {
-    assert.equal(
-      (
-        await p.request.post(origin + '/api/team/register', {
-          data: { ...creds, members },
-        })
-      ).status(),
-      400,
-    );
-  }
-  assert.equal(
-    (
-      await p.request.post(origin + '/api/team/register', {
-        data: { ...creds, name: name.toLowerCase() },
-      })
-    ).status(),
-    409,
-  );
   assert.equal(
     (await p.request.get(origin + '/api/admin/teams')).status(),
     401,
@@ -289,10 +236,7 @@ try {
     ).status(),
     401,
   );
-  await desk.goto(origin + '/admin');
-  await desk.locator('input[name=password]').fill(password);
-  await desk.getByRole('button', { name: 'Log in' }).click();
-  await desk.getByRole('link', { name: 'Open judging desk' }).waitFor();
+  await desk.reload();
   assert.equal((await desk.request.get(directoryUrl)).status(), 401);
   assert.equal(
     (
@@ -859,7 +803,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    'Browser pass: registration, roster bounds, team name validation, concurrent teammate login/logout, signed-in directory, team isolation, admin create/inspect/edit, submission revisions, legacy links, mobile layout, private guide, jury seats, late cutoff, ballots, demo review and podium ties.',
+    'Browser pass: signup lock, public resources, roster bounds, team name validation, concurrent teammate login/logout, signed-in directory, team isolation, admin create/inspect/edit, submission revisions, legacy links, mobile layout, private guide, jury seats, late cutoff, ballots, demo review and podium ties.',
   );
 } finally {
   await browser?.close();

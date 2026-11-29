@@ -563,22 +563,10 @@
 .submission-team strong {
   overflow-wrap: anywhere;
 }
-.team-account-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  gap: 8px 16px;
-  font-size: 16px;
-}
-.team-account-nav a {
+.signup-locked {
   display: inline-flex;
-  justify-content: center;
   align-items: center;
-  min-height: 44px;
   gap: 10px;
-  font-weight: 650;
 }
 .submission-action {
   border: 0;
@@ -673,9 +661,6 @@
   }
   .submission-team {
     align-items: flex-start;
-  }
-  .team-account-nav .reg-primary {
-    width: 100%;
   }
   .submission-choices select {
     font-size: 16px;

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import postgres from 'postgres';
+import { saveRoster } from '../lib/rosters';
 import { db } from '../lib/db';
 import * as teams from '../app/api/team/[action]/route';
 import * as organizer from '../app/api/organizer/[action]/route';
@@ -90,15 +91,24 @@ describe(
       await setup.end();
     });
 
+    async function loginExistingTeam(name: string) {
+      const account = roster(name);
+      await saveRoster(account, { admin: true });
+      await expectStatus(teams.POST(post(account), action('login')), 200);
+    }
+
+    it('locks public signup without creating a team or a session', async () => {
+      await expectStatus(teams.POST(post(roster('Closed')), action('register')), 403);
+      assert.equal((await db()`SELECT id FROM teams`).length, 0);
+      assert.equal(jar.size, 0);
+    });
+
     it('requires a team login to submit and a separate admin login to manage the event', async () => {
       await expectStatus(submissions.POST(post({})), 401);
       await expectStatus(teams.GET(get(), action('directory')), 401);
       await expectStatus(adminTeams.GET(), 401);
       await expectStatus(organizer.POST(post({}), action('judge')), 401);
-      await expectStatus(
-        teams.POST(post(roster('Viewers')), action('register')),
-        201,
-      );
+      await loginExistingTeam('Viewers');
       await expectStatus(adminTeams.GET(), 401);
       await expectStatus(organizer.POST(post({}), action('judge')), 401);
       await expectStatus(artifacts.GET(get(), resource(randomUUID())), 401);
@@ -106,23 +116,17 @@ describe(
     });
 
     it('rejects invalid rosters and case-insensitive duplicates, and limits directory fields', async () => {
+      await expectStatus(organizer.POST(post({ password }), action('login')), 200);
       for (const data of [
         roster('two words'),
         { ...roster('Empty'), members: [] },
-        { ...roster('Solo'), members: [members[0]], admin: true },
         { ...roster('Crowded'), members: Array(4).fill(members[0]) },
       ])
-        await expectStatus(teams.POST(post(data), action('register')), 400);
+        await expectStatus(adminTeams.POST(post(data)), 400);
+      await loginExistingTeam('Viewers');
+      await loginExistingTeam('Directory_A');
       await expectStatus(
-        teams.POST(post(roster('Viewers')), action('register')),
-        201,
-      );
-      await expectStatus(
-        teams.POST(post(roster('Directory_A')), action('register')),
-        201,
-      );
-      await expectStatus(
-        teams.POST(post(roster('directory_a')), action('register')),
+        adminTeams.POST(post(roster('directory_a'))),
         409,
       );
       const directory = await teams.GET(get(), action('directory'));
@@ -134,7 +138,7 @@ describe(
 
     it('rejects stale team submissions and signs out each teammate independently', async () => {
       const account = roster('Shared_Team');
-      await expectStatus(teams.POST(post(account), action('register')), 201);
+      await loginExistingTeam(account.name);
       const firstDevice = jar;
       jar = new Map();
       await expectStatus(teams.POST(post(account), action('login')), 200);
@@ -191,10 +195,7 @@ describe(
     });
 
     it('requires a custom focus for own topics and only returns the signed-in team’s latest revision', async () => {
-      await expectStatus(
-        teams.POST(post(roster('Own_Topic')), action('register')),
-        201,
-      );
+      await loginExistingTeam('Own_Topic');
       for (const topic of [undefined, '   ', 'x'.repeat(201)]) {
         await expectStatus(submissions.POST(project('tax-own', topic)), 400);
       }
@@ -212,10 +213,7 @@ describe(
       const device = jar;
       jar = new Map();
       assert.equal(await latest(), null);
-      await expectStatus(
-        teams.POST(post(roster('Other_Team')), action('register')),
-        201,
-      );
+      await loginExistingTeam('Other_Team');
       assert.equal(await latest(), null);
       jar = device;
       await expectStatus(
@@ -226,10 +224,7 @@ describe(
     });
 
     it('rejects revisions immediately after the deadline and preserves the on-time receipt', async () => {
-      await expectStatus(
-        teams.POST(post(roster('Deadline')), action('register')),
-        201,
-      );
+      await loginExistingTeam('Deadline');
       const onTime = await submissions.POST(project());
       assert.equal(onTime.status, 201);
       const receipt = await onTime.json();
@@ -243,7 +238,7 @@ describe(
     });
 
     it('rejects a first submission that reaches storage after the cutoff during repository capture', async () => {
-      await expectStatus(teams.POST(post(roster('Capture_Cutoff')), action('register')), 201);
+      await loginExistingTeam('Capture_Cutoff');
       const archive = await readFile(new URL('./fixtures/github-head.zip', import.meta.url));
       const capture = mock.method(globalThis, 'fetch', async () => {
         await db()`UPDATE event_settings SET deadline=clock_timestamp()`;
@@ -259,10 +254,7 @@ describe(
     });
 
     it('counts one valid pitch ballot per assigned judge and team', async () => {
-      await expectStatus(
-        teams.POST(post(roster('Pitch')), action('register')),
-        201,
-      );
+      await loginExistingTeam('Pitch');
       const { id } = await (await teams.GET(get(), action('me'))).json();
       await expectStatus(submissions.POST(project()), 201);
       const ballot = { team: id, p1: 10, p2: 15, p3: 8, p4: 10 };

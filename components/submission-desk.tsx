@@ -1,9 +1,9 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { ArrowRight } from 'lucide-react';
+import { LockKeyhole } from 'lucide-react';
 import { ParticipantBoard } from './participant-board';
 import { Activity, useCallback, useEffect, useRef, useState } from 'react';
-import { LoginForm, RosterForm, problem, send } from './registration/forms';
+import { LoginForm, problem, send } from './registration/forms';
 import { TeamDirectory } from './registration/team-directory';
 import { Submission } from './submission';
 import type { SubmissionReceipt } from '@/lib/types';
@@ -15,12 +15,10 @@ type Desk = {
   team: { id: string; name: string } | null;
   receipt: SubmissionReceipt | null;
 };
-type Access = 'login' | 'signup';
 
 export function SubmissionDesk({ board }: { board: boolean }) {
   const router = useRouter();
   const [desk, setDesk] = useState<Desk | null>(null),
-    [access, setAccess] = useState<Access>('login'),
     [error, setError] = useState(''),
     [signingOut, setSigningOut] = useState(false),
     [directoryFor, setDirectoryFor] = useState<string | null>(null);
@@ -46,14 +44,6 @@ export function SubmissionDesk({ board }: { board: boolean }) {
     }
   }, []);
   useEffect(() => {
-    function readAccess() {
-      setAccess(window.location.hash === '#signup' ? 'signup' : 'login');
-    }
-    readAccess();
-    window.addEventListener('hashchange', readAccess);
-    return () => window.removeEventListener('hashchange', readAccess);
-  }, []);
-  useEffect(() => {
     void refresh();
     window.addEventListener('focus', refresh);
     return () => {
@@ -77,7 +67,6 @@ export function SubmissionDesk({ board }: { board: boolean }) {
   async function identified() {
     await refresh();
     router.replace('/board');
-    setAccess('login');
   }
   async function logout() {
     setSigningOut(true);
@@ -86,7 +75,6 @@ export function SubmissionDesk({ board }: { board: boolean }) {
       previousTeam.current = undefined;
       setDirectoryFor(null);
       setDesk((info) => info && { ...info, team: null, receipt: null });
-      setAccess('login');
       router.replace('/submit');
       await refresh();
     } catch (err) {
@@ -123,22 +111,11 @@ export function SubmissionDesk({ board }: { board: boolean }) {
               </button>
             </div>
           </>
-        ) : desk ? (
-          <nav aria-label="Team account" className="team-account-nav">
-            {access === 'login' ? (
-              <>
-                <strong>New team?</strong>
-                <a className="reg-primary" href="#signup">
-                  Sign up your team <ArrowRight size={18} aria-hidden="true" />
-                </a>
-              </>
-            ) : (
-              <>
-                <span>Already registered?</span>
-                <a className="reg-secondary" href="#login">Team login</a>
-              </>
-            )}
-          </nav>
+        ) : !board ? (
+          <strong className="signup-locked" id="signup">
+            <LockKeyhole size={19} aria-hidden="true" />
+            New team signups are locked
+          </strong>
         ) : (
           <span role="status">
             {error ? 'Team access unavailable' : 'Loading team access…'}
@@ -146,19 +123,8 @@ export function SubmissionDesk({ board }: { board: boolean }) {
         )}
       </div>
       {team && directoryFor === team.id && <TeamDirectory key={team.id} />}
-      {!board && desk && !team && access === 'login' && (
+      {!board && desk && !team && (
         <LoginForm onSuccess={identified} />
-      )}
-      {!board && desk && !team && access === 'signup' && (
-        <section className="submission-auth-form" id="signup">
-          <h2>Register your team</h2>
-          <p className="reg-intro">
-            Register two or three members. Each teammate can sign in on their
-            own device with the shared team name and password. Ask an admin to
-            register a solo team or change your roster after signup.
-          </p>
-          <RosterForm mode="signup" onSaved={identified} />
-        </section>
       )}
       {error && (
         <p className="reg-error" role="alert">
