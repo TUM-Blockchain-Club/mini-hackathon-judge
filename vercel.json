@@ -1,3 +1,17 @@
 {
-  "buildCommand": "npm run build && node scripts/setup.mjs --production-deploy"
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "",
+  "outputDirectory": "maintenance",
+  "routes": [
+    {
+      "src": "/(.*)",
+      "status": 503,
+      "dest": "/index.html",
+      "headers": {
+        "Cache-Control": "no-store",
+        "X-Robots-Tag": "noindex"
+      }
+    }
+  ]
 }
