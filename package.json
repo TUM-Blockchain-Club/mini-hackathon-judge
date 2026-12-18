@@ -14,7 +14,7 @@
     "test:browser": "node scripts/test-browser.mjs"
   },
   "engines": {
-    "node": ">=22.13.0"
+    "node": "24.x"
   },
   "dependencies": {
     "@ai-sdk/openai": "^3.0.147",

@@ -4,7 +4,7 @@ A participant submission page and organizer dashboard for the LIGHT UP × TUM Bl
 
 ## Run locally
 
-Use Node 22.13 or newer and PostgreSQL 15 or newer. Create a dedicated empty database. Copy `.env.example` to `.env.local`, enter the database URL and set a random organizer password of at least 24 characters. Use the same table-owning database role for schema setup and for the server. The web interface and submissions work with these two settings. Local tests use simulated model and sandbox services.
+Use Node 24 (`engines` pins `24.x` because Node 26 before 26.15.1 is affected by CVE-2026-143945) and PostgreSQL 15 or newer. Create a dedicated empty database. Copy `.env.example` to `.env.local`, enter the database URL and set a random organizer password of at least 24 characters. Use the same table-owning database role for schema setup and for the server. The web interface and submissions work with these two settings. Local tests use simulated model and sandbox services.
 
 ```sh
 npm ci
